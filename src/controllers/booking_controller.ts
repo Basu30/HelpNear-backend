@@ -3,6 +3,11 @@ import { cancelBookingSchema } from "@validators/booking.validator";
 import { query } from "@db";
 import HttpError from "@utils/http-error";
 
+export const getAllBooking = async (req:Request, res: Response, next: NextFunction): Promise<void> => {
+  const result = await query(`select * from bookings`)
+  res.status(200).json(result.rows)
+}
+
 export const getBookingById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
 
     const { bookingId } = req.params

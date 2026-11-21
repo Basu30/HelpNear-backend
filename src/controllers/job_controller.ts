@@ -75,7 +75,7 @@ export const getAllJobs = async (req: Request, res: Response, next: NextFunction
             `Select 
                 jr.id, jr.title, jr.description, jr.budget_min, jr.budget_max, 
                 jr.city, jr.district, jr.preferred_date, jr.preferred_time, 
-                jr.created_at, jr.updated_at, jr.category_id,
+                jr.created_at, jr.updated_at, jr.category_id, jr.status,
                 sc.name AS category_name
             From job_requests jr
             Join service_categories sc ON sc.id = jr.category_id

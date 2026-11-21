@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { 
+    getAllBooking,
     getBookingById, 
     getCustomerBookings, 
     getProviderBookings, 
@@ -11,6 +12,7 @@ import { authMiddleware, requireRole } from "@middleware/auth.middleware";
 
 const bookingRouter = Router()
 
+bookingRouter.get('/bookings', getAllBooking)
 
 bookingRouter.get('/customer/bookings', authMiddleware, requireRole('customer'), getCustomerBookings)
 bookingRouter.get('/provider/bookings', authMiddleware, requireRole('provider'), getProviderBookings)
