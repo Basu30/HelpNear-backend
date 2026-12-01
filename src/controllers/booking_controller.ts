@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { cancelBookingSchema } from "@validators/booking.validator";
-import { query } from "@db";
+import { query, withTransaction } from "@db";
 import HttpError from "@utils/http-error";
 
 export const getAllBooking = async (req:Request, res: Response, next: NextFunction): Promise<void> => {
@@ -10,31 +10,43 @@ export const getAllBooking = async (req:Request, res: Response, next: NextFuncti
 
 export const getBookingById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
 
+    try {
     const { bookingId } = req.params
 
-    try {
-        const result = await query(
-            `Select b.id, b.job_request_id, 
-                b.customer_id, b.provider_id, b.accepted_quote_id,
-                jr.title, jr.description, jr.budget_min, jr.budget_max, jr.city, jr.district,
-                cu.full_name AS customer_name, cu.email AS customer_email, cu.phone AS customer_phone,
-                pu.full_name AS provider_name, pu.email AS provider_email, pu.phone AS provider_phone,
-                cp.city, cp.district, cp.average_rating AS customer_rating, cp.total_reviews,
-                pp.bio, pp.experience_years, pp.city, pp.district, pp.average_rating AS provider_rating, pp.total_reviews, pp.completed_jobs, pp.is_verified,
-                q.price, q.message, q.estimated_time
-
-            From bookings b
-
-            Join job_requests jr      ON jr.id = b.job_request_id
-            Join users cu             ON cu.id = b.customer_id
-            Join users pu             On pu.id = b.provider_id
-            Join customer_profiles cp ON cp.user_id = b.customer_id
-            Join provider_profiles pp ON pp.user_id = b.provider_id
-            Join quotes q             ON q.id = b.accepted_quote_id
-
-            where b.id = $1`,
-            [bookingId]
-        )
+    const result = await query(
+      `SELECT
+          b.id, b.status, b.start_time, b.completed_at,
+          b.cancelled_at, b.cancellation_reason, b.created_at,
+          b.job_request_id, b.customer_id, b.provider_id, b.accepted_quote_id,
+          jr.title, jr.description, jr.budget_min, jr.budget_max,
+          jr.city, jr.district,
+          cu.full_name AS customer_name,
+          cu.email     AS customer_email,
+          cu.phone     AS customer_phone,
+          pu.full_name AS provider_name,
+          pu.email     AS provider_email,
+          pu.phone     AS provider_phone,
+          cp.city           AS customer_city,
+          cp.district       AS customer_district,
+          cp.average_rating AS customer_rating,
+          cp.total_reviews  AS customer_total_reviews,
+          pp.bio, pp.experience_years,
+          pp.city           AS provider_city,
+          pp.district       AS provider_district,
+          pp.average_rating AS provider_rating,
+          pp.total_reviews  AS provider_total_reviews,
+          pp.completed_jobs, pp.is_verified,
+          q.price, q.message, q.estimated_time
+       FROM bookings b
+       JOIN job_requests jr      ON jr.id = b.job_request_id
+       JOIN users cu             ON cu.id = b.customer_id
+       JOIN users pu             ON pu.id = b.provider_id
+       JOIN customer_profiles cp ON cp.user_id = b.customer_id
+       JOIN provider_profiles pp ON pp.user_id = b.provider_id
+       JOIN quotes q             ON q.id = b.accepted_quote_id
+       WHERE b.id = $1`,
+      [bookingId]
+    )
 
         if (result.rows.length === 0){
             throw new HttpError('Not found booking', 404)
@@ -45,8 +57,16 @@ export const getBookingById = async (req: Request, res: Response, next: NextFunc
             throw new HttpError('Not authorized', 403)
         }
 
+        const isCustomer = booking.customer_id === req.user!.userId
+        const reviewResult = await query(
+          isCustomer 
+            ? `Select id, rating, comment, created_at From provider_reviews Where booking_id =$1`
+            : `Select id, rating, comment, created_at From customer_reviews Where booking_id =$1`,
+            [bookingId]
+        )
         res.status(200).json({
-            booking: result.rows[0]
+            booking, 
+            my_review: reviewResult.rows[0] ?? null
         })
     } catch (err) {
         next(err)
@@ -188,19 +208,18 @@ export const startBooking = async (req: Request, res: Response, next: NextFuncti
    * What: provider marks work done -> in_progress -> completed
    * Who: provider only
    */
-export const completeBooking = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const completeBooking = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { bookingId } = req.params
     const provider_id = req.user!.userId
 
     const bookingResult = await query(
-      'SELECT id, provider_id, status FROM bookings WHERE id = $1',
+      `SELECT id, customer_id, provider_id, job_request_id, status 
+       FROM bookings 
+       WHERE id = $1`,
       [bookingId]
     )
+
     if (bookingResult.rows.length === 0) {
       throw new HttpError('Booking not found', 404)
     }
@@ -215,27 +234,47 @@ export const completeBooking = async (
       throw new HttpError('Booking must be in progress to complete', 400)
     }
 
-    const result = await query(
-        `Update bookings
-        Set status = 'completed',
-            completed_at = NOW(),
-            updated_at = NOW()
-        Where id = $1
-        Returning id, status, completed_at`,
-        [bookingId]
-    )
+   
 
-    // UPDATED PROVIDER COMPLETED_JOBS COUNT
-    await query(
-        `Update provider_profiles 
-        Set completed_jobs = completed_jobs + 1
-        Where user_id = $1`,
+    const completed = await withTransaction(async (client) => {
+      const r = await client.query(
+        `UPDATE bookings
+         SET status = 'completed', completed_at = NOW(), updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, status, completed_at`,
+        [bookingId]
+      )
+
+      // Keep the job's status in sync with its booking
+      await client.query(
+        `UPDATE job_requests
+         SET status = 'completed', updated_at = NOW()
+         WHERE id = $1`,
+        [booking.job_request_id]
+      )
+
+      await client.query(
+        `UPDATE provider_profiles
+         SET completed_jobs = completed_jobs + 1
+         WHERE user_id = $1`,
         [provider_id]
-    )
+      )
+
+      // The customer trust card reads this counter
+      await client.query(
+        `UPDATE customer_profiles
+         SET total_completed_bookings = total_completed_bookings + 1
+         WHERE user_id = $1`,
+        [booking.customer_id]
+      )
+
+      return r.rows[0]
+    })
+
 
     res.status(200).json({
       message: 'Booking completed',
-      booking: result.rows[0],
+      booking: completed,
     })
 
 
@@ -249,11 +288,8 @@ export const completeBooking = async (
 // What: customer or provider cancels booking
 // When: PATCH /api/v1/bookings/:bookingId/cancel
 // Who:  customer or provider
-export const cancelBooking = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const cancelBooking = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+
   try {
     const { bookingId } = req.params
     const user_id = req.user!.userId
@@ -268,7 +304,9 @@ export const cancelBooking = async (
     const { cancellation_reason } = parsed.data
 
     const bookingResult = await query(
-      'SELECT id, customer_id, provider_id, status FROM bookings WHERE id = $1',
+      `SELECT id, customer_id, provider_id, job_request_id, status 
+       FROM bookings 
+       WHERE id = $1`,
       [bookingId]
     )
     if (bookingResult.rows.length === 0) {
@@ -288,28 +326,45 @@ export const cancelBooking = async (
       throw new HttpError(`Cannot cancel a ${booking.status} booking`, 400)
     }
 
-    const result = await query(
+    const cancelled = await withTransaction(async (client) => {
+    const r = await client.query(
       `UPDATE bookings
-       SET status = 'cancelled',
-           cancelled_at = NOW(),
-           cancellation_reason = $1,
-           updated_at = NOW()
+       SET status = 'cancelled', cancelled_at = NOW(),
+          cancellation_reason = $1, updated_at = NOW()
        WHERE id = $2
        RETURNING id, status, cancelled_at, cancellation_reason, accepted_quote_id`,
       [cancellation_reason ?? null, bookingId]
     )
 
-    await query(
-      `Update quotes 
-      Set status = 'withdrawn',
-      updated_at = NOW()
-      Where id = $1`,
-      [result.rows[0].accepted_quote_id]
+    await client.query(
+      `UPDATE quotes SET status = 'withdrawn', updated_at = NOW() 
+       WHERE id = $1`,
+      [r.rows[0].accepted_quote_id]
     )
 
+    // Decision: job goes back to 'open' so it can get new quotes
+    await client.query(
+      `Update job_requests
+       Set status = 'open', selected_quote_id = null, updated_at = NOW()
+       Where id = $1`,
+       [booking.job_request_id]
+    )
+
+    // Only count it against the customer if the customer cancelled
+    if (user_id === booking.customer_id) {
+      await client.query(
+        `UPDATE customer_profiles
+        SET total_cancelled_bookings = total_cancelled_bookings + 1
+        WHERE user_id = $1`,
+        [user_id]
+      )
+    }
+
+    return r.rows[0]
+  })
     res.status(200).json({
       message: 'Booking cancelled',
-      booking: result.rows[0],
+      booking: cancelled,
     })
 
   } catch (err) {

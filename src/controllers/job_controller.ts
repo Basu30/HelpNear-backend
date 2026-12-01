@@ -129,13 +129,35 @@ export const getJobById = async (req: Request, res: Response, next: NextFunction
     const { jobId } = req.params;
 
     try {
+        // const result = await query(
+        //     `Select 
+        //         id, customer_id, title, description, budget_min, budget_max, 
+        //         city, district, preferred_date, preferred_time, status,
+        //         selected_quote_id, created_at, updated_at
+        //     From job_requests 
+        //     Where id = $1`,
+        //     [jobId]
+        // )
+
         const result = await query(
-            `Select 
-                id, customer_id, title, description, budget_min, budget_max, 
-                city, district, preferred_date, preferred_time, status,
-                selected_quote_id, created_at, updated_at
-            From job_requests 
-            Where id = $1`,
+            `SELECT
+                jr.id, jr.customer_id, jr.category_id, jr.title, jr.description,
+                jr.budget_min, jr.budget_max, jr.city, jr.district,
+                jr.preferred_date, jr.preferred_time, jr.status,
+                jr.selected_quote_id, jr.created_at, jr.updated_at,
+                sc.name                       AS category_name,
+                u.full_name                   AS customer_name,
+                u.created_at                  AS customer_since,
+                cp.average_rating,
+                cp.total_reviews,
+                cp.total_completed_bookings,
+                cp.total_cancelled_bookings,
+                cp.is_phone_verified
+            FROM job_requests jr
+            JOIN service_categories sc    ON sc.id = jr.category_id
+            JOIN users u                  ON u.id = jr.customer_id
+            LEFT JOIN customer_profiles cp ON cp.user_id = jr.customer_id
+            WHERE jr.id = $1`,
             [jobId]
         )
 
@@ -143,10 +165,34 @@ export const getJobById = async (req: Request, res: Response, next: NextFunction
             throw new HttpError('Job not found', 404)
         }
 
+        // Number of quotes already on this job ( competition indicatior )
+        const countResult = await query(
+            `Select COUNT(*)::int AS quote_count
+            From quotes
+            Where job_request_id = $1 AND status != 'withdrawn'`,
+            [jobId]
+        )
+
+        // This provider's own quote, if they already sent one
+        let myQuote = null
+        if (req.user!.role === 'provider') {
+            const q = await query(
+                `Select id, price, estimated_time, message, status
+                From quotes
+                Where job_request_id = $1 AND provider_id = $2`,
+                [jobId, req.user!.userId]
+            )
+            myQuote = q.rows[0] ?? null
+        }
+
         res.status(200).json({
-            job: result.rows[0]
+            job: result.rows[0],
+            quote_count: countResult.rows[0].quote_count,
+            my_quote: myQuote,
         })
+
     } catch (err) {
         next(err)
     }
 }
+
