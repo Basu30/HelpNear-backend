@@ -92,7 +92,10 @@ export const getCustomerBookings = async (
           pu.full_name AS provider_name,
           pp.average_rating AS provider_rating,
           pp.is_verified,
-          q.price, q.estimated_time
+          q.price, q.estimated_time,
+          Exists (
+            Select 1 From provider_reviews pr Where pr.booking_id = b.id
+            ) AS has_review
        FROM bookings b
        JOIN job_requests jr ON jr.id = b.job_request_id
        JOIN users pu        ON pu.id = b.provider_id

@@ -5,6 +5,41 @@ import { quoteSchema } from "@validators/quote.validator";
 import { query, withTransaction } from "@db";
 import HttpError from "@utils/http-error";
 
+// ---------------- MY JOBS THAT HAVE QUOTES (customer) -------------------------------------
+/**
+ * What: one row per job, with its quote counts and lowest pending price
+ * Why GROUP BY: we want one card per job, not one per quote
+ * Why the withdrawn filter: the customer never sees withdrawn quotes
+ */
+export const getCustomerJobsWithQuotes = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+
+    try {
+        const customer_id = req.user!.userId
+
+        const result = await query(
+            `Select
+                jr.id, jr.title, jr.city, jr.district, jr.status,
+                jr.budget_min, jr.budget_max, jr.created_at,
+                Count(q.id)::int                                     AS quote_count,
+                Count(q.id) Filter (Where q.status = 'pending')::int AS pending_count,
+                Min(q.price) Filter (Where q.status = 'pending')     AS lowest_price,
+                Max(q.created_at)                                    AS latest_quote_at
+            From job_requests jr
+            Join quotes q ON q.job_request_id = jr.id AND q.status <> 'withdrawn'
+            Where jr.customer_id = $1
+            Group by jr.id
+            Order by latest_quote_at DESC`,
+            [customer_id]
+        )
+
+        res.status(200).json({
+            jobs: result.rows,
+            count: result.rowCount
+        })
+    } catch (err) {
+        next(err)
+    }
+}
 
 // ---------------- SUBMIT QUOTE -------------------------------------
 /**

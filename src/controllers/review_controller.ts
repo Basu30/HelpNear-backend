@@ -220,20 +220,18 @@ export const getCustomerReviews = async (req: Request, res: Response, next: Next
 
     try {
         
-        const { customer_id } = req.params
+        const { customerId } = req.params
 
-        const result = await query(
-            `Select 
-                u.id, u.full_name,
-                cp.id, cp.city, cp.district,
-                cr.customer_id, cr.rating, cr.comment
-            From customer_profiles cp
-            Join users u ON u.id = cp.user_id
-            Join customer_reviews cr ON pr.customer_id = u.id
-            Where cr.customer_id = $1
-            And u.is_active`,
-            [customer_id]
-        )
+       const result = await query(
+      `SELECT
+          cr.id, cr.rating, cr.comment, cr.created_at,
+          u.full_name AS provider_name
+       FROM customer_reviews cr
+       JOIN users u ON u.id = cr.provider_id
+       WHERE cr.customer_id = $1
+       ORDER BY cr.created_at DESC`,
+      [customerId]
+    )
 
       
         res.status(200).json({

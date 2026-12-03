@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authMiddleware, requireRole } from "@middleware/auth.middleware";
 
 import { 
+    getCustomerJobsWithQuotes,
     submitQuote,
     getJobQuotes,
     getProviderQuotes,
@@ -12,6 +13,7 @@ import {
 
 const quoteRouter = Router()
 
+quoteRouter.get('/customer/quotes', authMiddleware, requireRole('customer'), getCustomerJobsWithQuotes)
 quoteRouter.post('/jobs/:jobId/quotes', authMiddleware, requireRole('provider'), submitQuote )
 quoteRouter.get('/jobs/:jobId/quotes', authMiddleware, getJobQuotes)
 quoteRouter.get('/provider/quotes', authMiddleware, requireRole('provider'), getProviderQuotes)
