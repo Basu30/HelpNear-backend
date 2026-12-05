@@ -4,6 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import { 
     providerProfileSchema, 
     providerCategoriesSchema,
+    availabilitySchema,
 } from '@validators/provider.validator';
 
 
@@ -48,7 +49,7 @@ export const getOwnProfile = async (req: Request, res: Response, next: NextFunct
             `Select 
                 id, bio, experience_years, 
                 city, district, average_rating, 
-                total_reviews, completed_jobs
+                total_reviews, completed_jobs, is_verified
             From provider_profiles
             Where user_id = $1 `,
             [provider_id]
@@ -58,8 +59,19 @@ export const getOwnProfile = async (req: Request, res: Response, next: NextFunct
             throw new HttpError('Profile not found', 404)
         }
 
+        const profile = result.rows[0]
+
+        const cats = await query(
+            `Select sc.id, sc.name
+             From provider_categories pc
+             Join service_categories sc ON sc.id = pc.category_id
+             Where pc.provider_profile_id = $1
+             Order by sc.name`,
+             [profile.id]
+        )
+
         res.status(200).json({
-            profile: result.rows[0]        
+            profile: { ...profile, categories: cats.rows }      
         })
     } catch (err) {
         next(err)
@@ -277,30 +289,68 @@ export const getProviderJobs = async (req: Request, res: Response, next: NextFun
          * WHERE: only open jobs - not booked/completed/cancelled
          */
         const result = await query(
-            `Select Distinct
+            `SELECT DISTINCT
                 jr.id, jr.customer_id, jr.category_id,
                 jr.title, jr.description,
                 jr.budget_min, jr.budget_max,
                 jr.city, jr.district,
                 jr.preferred_date, jr.preferred_time,
-                jr.status, jr.created_at
-            From job_requests jr
-            Join provider_categories pc
-            On pc.category_id = jr.category_id
-            Join service_areas sa
-            on sa.city = jr.city
-            And sa.district = jr.district
-            Where pc.provider_profile_id = $1
-            And sa.provider_profile_id = $1
-            And jr.status = 'open'
-            Order by jr.created_at DESC`,
-            [providerId]
+                jr.status, jr.created_at,
+                sc.name AS category_name,
+                EXISTS (
+                    SELECT 1 FROM quotes q
+                    WHERE q.job_request_id = jr.id
+                    AND q.provider_id = $2
+                    AND q.status <> 'withdrawn'
+                ) AS has_quoted
+            FROM job_requests jr
+            JOIN provider_categories pc ON pc.category_id = jr.category_id
+            JOIN service_categories sc ON sc.id = jr.category_id
+            WHERE pc.provider_profile_id = $1
+            AND jr.status IN ('open', 'quoted')
+            AND (
+                    NOT EXISTS (SELECT 1 FROM service_areas WHERE provider_profile_id = $1)
+                    OR EXISTS (
+                        SELECT 1 FROM service_areas sa
+                        WHERE sa.provider_profile_id = $1
+                        AND sa.city = jr.city
+                        AND sa.district = jr.district
+                    )
+            )
+            ORDER BY jr.created_at DESC`,
+            [providerId, user_id]
         )
 
         res.status(200).json({
             jobs: result.rows,
             count: result.rowCount
         })
+    } catch (err) {
+        next(err)
+    }
+}
+
+export const updateAvailability = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const parsed = availabilitySchema.safeParse(req.body)
+        if (!parsed.success) {
+            throw new HttpError(JSON.stringify(parsed.error.flatten().fieldErrors), 400)
+        }
+
+        const result = await query(
+            `Update provider_profiles
+             Set is_available = $1, updated_at = NOW()
+             Where user_id = $2
+             Returning is_available`,
+             [parsed.data.is_available, req.user!.userId]
+        )
+
+        if (result.rows.length === 0) {
+            throw new HttpError('Profile not found', 404)
+        }
+
+        res.status(200).json({ is_available: result.rows[0].is_available } )
+        
     } catch (err) {
         next(err)
     }

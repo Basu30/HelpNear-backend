@@ -43,8 +43,12 @@ export const providerCategoriesSchema = z.object({
         .min(1, 'Select at leats one category')
 })
 
+export const availabilitySchema = z.object({
+    is_available: z.boolean()
+})
 
 
 export type ProviderProfileInput = z.infer< typeof providerProfileSchema >
 export type ServiceAreasInput = z.infer< typeof serviceAreasSchema >
 export type providerCategoriesInput = z.infer< typeof providerCategoriesSchema >
+export type availabilityInput = z.infer< typeof availabilitySchema >
