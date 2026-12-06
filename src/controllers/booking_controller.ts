@@ -19,7 +19,7 @@ export const getBookingById = async (req: Request, res: Response, next: NextFunc
           b.cancelled_at, b.cancellation_reason, b.created_at,
           b.job_request_id, b.customer_id, b.provider_id, b.accepted_quote_id,
           jr.title, jr.description, jr.budget_min, jr.budget_max,
-          jr.city, jr.district,
+          jr.city, jr.district, jr.address,
           cu.full_name AS customer_name,
           cu.email     AS customer_email,
           cu.phone     AS customer_phone,
@@ -30,6 +30,8 @@ export const getBookingById = async (req: Request, res: Response, next: NextFunc
           cp.district       AS customer_district,
           cp.average_rating AS customer_rating,
           cp.total_reviews  AS customer_total_reviews,
+          cp.total_completed_bookings AS customer_completed_bookings,
+          cp.total_cancelled_bookings AS customer_cancelled_bookings,
           pp.bio, pp.experience_years,
           pp.city           AS provider_city,
           pp.district       AS provider_district,
@@ -91,7 +93,10 @@ export const getCustomerBookings = async (
           jr.title, jr.city, jr.district,
           pu.full_name AS provider_name,
           pp.average_rating AS provider_rating,
+          pp.district AS provider_district,
+          pp.experience_years,
           pp.is_verified,
+          pp.bio,
           q.price, q.estimated_time,
           Exists (
             Select 1 From provider_reviews pr Where pr.booking_id = b.id

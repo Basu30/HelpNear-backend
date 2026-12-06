@@ -1,4 +1,7 @@
 import { Pool } from "pg"
+import { types } from "pg"
+
+types.setTypeParser(1700, (val) => parseFloat(val))   // 1700 = NUMERIC
 
 
 export const poolHelpNear = new Pool({

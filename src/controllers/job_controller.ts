@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { query } from '@db'
+import { query, withTransaction } from '@db'
 import { jobRequestSchema } from '@validators/job.validator';
 import HttpError  from '@utils/http-error'
 
@@ -104,14 +104,24 @@ export const getJobForCustomer = async (req: Request, res: Response, next: NextF
     const customer_id = req.user?.userId
     try {
         const result = await query(
-            `Select 
-                id, customer_id, title, description, budget_min, budget_max, 
-                city, district, preferred_date, preferred_time, status,
-                created_at, updated_at
-            From job_requests 
-            Where customer_id = $1`,
+            `SELECT
+                jr.id, jr.customer_id, jr.category_id, sc.name AS category_name,
+                jr.title, jr.description, jr.budget_min, jr.budget_max,
+                jr.city, jr.district, jr.preferred_date, jr.preferred_time,
+                jr.status, jr.created_at, jr.updated_at,
+                COUNT(q.id) FILTER (WHERE q.status <> 'withdrawn')::int AS quote_count,
+                COUNT(q.id) FILTER (WHERE q.status = 'pending')::int    AS pending_count,
+                MIN(q.price) FILTER (WHERE q.status = 'pending')::float8 AS lowest_price,
+                b.id AS booking_id
+            FROM job_requests jr
+            JOIN service_categories sc ON sc.id = jr.category_id
+            LEFT JOIN quotes q   ON q.job_request_id = jr.id
+            LEFT JOIN bookings b ON b.job_request_id = jr.id AND b.status <> 'cancelled'
+            WHERE jr.customer_id = $1
+            GROUP BY jr.id, sc.name, b.id
+            ORDER BY jr.created_at DESC`,
             [customer_id]
-        )
+)
 
         res.status(200).json({
             jobs: result.rows,
@@ -196,3 +206,52 @@ export const getJobById = async (req: Request, res: Response, next: NextFunction
     }
 }
 
+export const cancelJob = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const {jobId} = req.params
+        const customer_id = req.user!.userId
+
+        const result = await query(
+            `Select id, customer_id, status 
+             From job_requests
+             Where id = $1`,
+             [jobId]
+        )
+
+        if (result.rows.length === 0) throw new HttpError('Job not found', 404)
+
+        const job = result.rows[0]
+        if(job.customer_id !== customer_id) throw new HttpError('Not authorized', 403)
+
+        if (job.status === 'cancelled') throw new HttpError('Job is already cancelled', 400)
+        
+        if(!['open', 'quoted'].includes(job.status)) {
+            throw new HttpError('This job already has booking. Cancel the booking instead.', 409)
+        }
+
+        await withTransaction(async ( client ) => {
+            await client.query(
+                `Update job_requests
+                 Set status = 'cancelled', 
+                 selected_quote_id = NULL,
+                 updated_at = NOW()
+                 Where id = $1`,
+                 [jobId]
+            )
+
+            // Providers should see their pending quotes closed, not hanging
+            await client.query(
+                `Update quotes
+                 Set status = 'rejected',
+                 updated_at = NOW()
+                 Where job_request_id = $1 AND status = 'pending'`,
+                 [jobId]
+            )
+        })
+        res.status(200).json({
+            message: 'Job cancelled'
+        })
+    } catch (err) {
+        next(err)
+    }
+}

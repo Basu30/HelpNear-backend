@@ -1,8 +1,8 @@
-import { query } from '@db'
+import { query, withTransaction } from '@db'
 import { Request, Response, NextFunction } from 'express'
 import HttpError from '@utils/http-error'
 import { customerProfileSchema } from '@validators/customer.validator'
-import { withTransaction } from '@db'
+
 
 
 // GET ALL CUSTOMERS
@@ -12,10 +12,9 @@ import { withTransaction } from '@db'
  */
 const getCustomers = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const page = Number(req.query.page) || 1
-        const limit = Number(req.query.limit) || 20
+        const page   = Math.max(Number(req.query.page) || 1, 1)
+        const limit  = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100)
         const offset = (page - 1) * limit
-
         const result = await query(
             `Select
                 u.id, u.full_name, u.email, u.phone,
