@@ -57,7 +57,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
         next()
 
     } catch (err) {
-        next(new HttpError('Invalid or expired token', 401))
+        next(err instanceof HttpError ? err: new HttpError('Invalid or expired token', 401))
     }
 }
 

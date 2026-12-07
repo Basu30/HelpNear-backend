@@ -10,6 +10,8 @@ import { testConnection } from './db/index'
 import { initializeChatSocket } from './sockets/chat.socket'
 
 // IMPORTING ROUTERS
+import adminRouter from '@routes/admin.routes'
+
 import authRoutes from '@routes/auth.routes'
 import providerRouter  from '@routes/providerRouter'
 import customerRouter from '@routes/customerRouter'
@@ -49,6 +51,7 @@ app.get('/health', (_req: Request, res: Response ) => {
 });
 
 // --- ROUTERS -----------------------------------------
+app.use('/api/v1/admin', adminRouter)
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1', providerRouter)
 app.use('/api/v1', customerRouter)
