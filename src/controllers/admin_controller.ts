@@ -5,7 +5,7 @@ import { poolHelpNear } from "@db/pool";
 
 
 // OVERVIEW
-export const getOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const getOverview = async ( res: Response, next: NextFunction): Promise<void> => {
 
     try {
         // The queries do not depend on each other, so run them in parallel

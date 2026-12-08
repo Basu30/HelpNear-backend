@@ -20,7 +20,7 @@ declare global {
 
 // ----------------- AUTH MIDDLEWARE --------------------------------------
 
-export const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const authMiddleware = async (req: Request, next: NextFunction): Promise<void> => {
     try {
         /*
           What: read Authorization header
@@ -70,7 +70,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
   */
 
 export const requireRole = (...roles: string[]) => {
-    return (req: Request, res: Response, next: NextFunction): void => {
+    return (req: Request, next: NextFunction): void => {
         /*
           What: req.user was attached by authMiddleware above
           Why: requireRole always comes AFTER authMiddleware in the chain

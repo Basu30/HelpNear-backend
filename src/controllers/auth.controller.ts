@@ -1,11 +1,11 @@
-import jwt from "jsonwebtoken";
+
 import { Request, Response, NextFunction } from "express";
 import bcrypt from 'bcrypt';
 import { query, withTransaction } from '../db';
 import HttpError from "@utils/http-error";
 import { registerSchema } from "@validators/auth.validator";
 import { loginSchema } from "@validators/auth.validator";
-import { type TokenPayload, generateAccessToken, generateRefreshToken, verifyAccessToken, verifyRefreshToken} from '../utils/jwt'
+import { type TokenPayload, generateAccessToken, generateRefreshToken, verifyRefreshToken} from '../utils/jwt'
 
 
 
@@ -261,7 +261,7 @@ export const refresh = async (req: Request, res: Response, next: NextFunction): 
     Why: access token expires on its own (15min)
          refresh token must be actively cleared from cookie
   */
-export const logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const logout = async (res: Response, next: NextFunction): Promise<void> => {
     try {
         /*
           What: clearCookie removes the httpOnly cookie from the browser
