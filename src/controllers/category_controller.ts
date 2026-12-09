@@ -3,7 +3,7 @@ import { query } from '@db'
 
 
 // GET CATEGORIES
-export const getCategories = async (res: Response, next: NextFunction): Promise<void> => {
+export const getCategories = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
 
     try {
         const result = await query(

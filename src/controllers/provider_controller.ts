@@ -13,7 +13,7 @@ import {
    * What: returns all active providers with their profile data
    * Who: anyone who logged in
    */
-export const getProviders = async ( res: Response, next: NextFunction): Promise<void> => {
+export const getProviders = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
         const result = await query(
             `Select 

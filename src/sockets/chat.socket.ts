@@ -7,7 +7,7 @@
 import { Server, Socket } from 'socket.io'
 import { verifyAccessToken } from '@utils/jwt'
 import { query } from '@db'
-
+import HttpError from '@utils/http-error'
 
 export function initializeChatSocket(io: Server): void {
 
