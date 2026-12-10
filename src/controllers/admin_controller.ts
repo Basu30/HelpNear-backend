@@ -4,6 +4,8 @@ import HttpError from "@utils/http-error";
 import { poolHelpNear } from "@db/pool";
 
 
+const UUID = /^[0-9a-f-]{36}$/i
+
 // OVERVIEW
 export const getOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
 
@@ -114,6 +116,8 @@ export async function setUserStatus(req: Request, res: Response, next: NextFunct
         if (typeof is_active !== 'boolean') throw new HttpError('is_active must be boolean', 400)
         if (userId === req.user!.userId) throw new HttpError('You cannot change your own status', 400)
 
+        if (!UUID.test(userId)) throw new HttpError('Invalid user id', 400)
+            
         const { rows } = await poolHelpNear.query(
             `Update users Set is_active = $1
              Where id = $2 AND role <> 'admin'
@@ -194,3 +198,76 @@ export async function setProviderVerified(req: Request, res: Response, next: Nex
     }
 }
 
+
+
+export async function listReports(req: Request, res: Response, next: NextFunction) {
+    try {
+        const page = Math.max(1, Number(req.query.page) || 1)
+        const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15))
+        const offset = (page - 1) * limit
+
+        // tab name -> list of statuses; null means "no filter"
+        const groups: Record<string, string[] | null> = {
+            active: ['open', 'reviewing'],
+            resolved: ['resolved'],
+            dismissed: ['dismissed'],
+            all: null,
+        }
+
+        const tab = String(req.query.status)
+        const statuses = Object.keys(groups).includes(tab) ? groups[tab] : groups.active
+
+        const { rows } = await query(
+            `Select 
+                r.id, r.reason, r.status, r.admin_note, r.created_at, r.resolved_at, r.booking_id,
+                r.reporter_id, ru.full_name AS reporter_name, ru.role AS reporter_role, 
+                r.target_user_id, tu.full_name AS target_name,
+                tu.role AS target_role, tu.is_active AS target_is_active,
+                Count(*) Over()::int AS total
+            From reports r
+            Join users ru ON ru.id = r.reporter_id
+            left Join users tu ON tu.id = r.target_user_id
+            Where ($1::text[] IS NULL OR r.status = ANY($1))
+            Order by r.created_at DESC
+            Limit $2 Offset $3`,
+            [statuses, limit, offset]
+        )
+
+        const total = rows[0]?.total ?? 0
+        res.json({
+            data: rows.map(({ total: _t, ...r }) => r),
+            page, limit, total,
+            total_pages: Math.max(1, Math.ceil(total / limit)),
+        })
+    } catch (err) {
+        next(err)
+    }
+}
+
+
+export async function updateReport(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { reportId } = req.params
+        const { status, admin_note } = req.body
+        if(!UUID.test(reportId)) throw new HttpError('Invalid report id', 400)
+        if(!['open', 'reviewing', 'resolved', 'dismissed'].includes(status)) {
+            throw new HttpError('Invalid status', 400)
+        }
+        const note = typeof admin_note === 'string' && admin_note.trim() ? admin_note.trim().slice(0, 1000) : null
+
+        const { rows } = await query(
+            `Update reports
+             Set status = $1::text,
+                admin_note = COALESCE($2, admin_note),
+                resolved_at = CASE WHEN $1::text IN ('resolved', 'dismissed') THEN NOW() ELSE NULL END
+            Where id = $3 
+            Returning id, status, admin_note, resolved_at`,
+            [status, note, reportId],
+        )
+        if (!rows[0]) throw new HttpError('Report not found', 404)
+        
+        res.json(rows[0])
+    } catch (err) {
+        next(err)
+    }
+}

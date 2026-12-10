@@ -5,7 +5,9 @@ import {
     listUsers,
     setUserStatus,
     listProviders,
-    setProviderVerified
+    setProviderVerified,
+    listReports,
+    updateReport,
 } from '@controllers/admin_controller';
 
 const adminRouter = Router()
@@ -17,6 +19,8 @@ adminRouter.get('/users', listUsers)
 adminRouter.patch('/users/:userId/status', setUserStatus)
 adminRouter.get('/providers', listProviders)
 adminRouter.patch('/providers/:providerId/verify', setProviderVerified)
+adminRouter.get('/reports', listReports)
+adminRouter.patch('/reports/:reportId/resolve', updateReport)
 
 
 export default adminRouter

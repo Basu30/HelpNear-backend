@@ -1,12 +1,13 @@
 import jwt from 'jsonwebtoken'
 import { Request, Response, NextFunction } from "express";
 import bcrypt from 'bcrypt';
+import crypto from 'crypto'
 import { query, withTransaction } from '../db';
 import HttpError from "@utils/http-error";
 import { registerSchema } from "@validators/auth.validator";
 import { loginSchema } from "@validators/auth.validator";
 import { type TokenPayload, generateAccessToken, generateRefreshToken, verifyAccessToken, verifyRefreshToken} from '../utils/jwt'
-
+import { sendMail } from '@utils/mailer';
 
 
 // ---------------------------------- REGISTER ---------------------------------
@@ -274,6 +275,81 @@ export const logout = async (req: Request, res: Response, next: NextFunction): P
         })
 
         res.json({ message: 'Logged out successfully' })
+    } catch (err) {
+        next(err)
+    }
+}
+
+const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
+
+export async function forgotPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+        const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+        if (!email) throw new HttpError('Email is required', 400)
+
+        // Same answer whether or not the account exists, so nobody can test which emails are registered
+        const generic = { message: 'If an account exists for that email, a reset link has been sent.' }
+
+        const { rows } = await query(`Select id, is_active From users Where lower(email) = $1`, [email])
+        const user = rows[0]
+        if (!user || !user.is_active) return res.json(generic)
+
+        // The raw token goes in the email. Only its hash is stored, so a DB leak cannot be used to reset accounts.
+        const token = crypto.randomBytes(32).toString('hex')
+
+        // One live link per user
+        await query(`Delete From password_reset_tokens Where user_id = $1 AND used_at IS NULL`, [user.id])
+        await query(
+            `Insert Into password_reset_tokens (user_id, token_hash, expires_at)
+             Values ($1, $2, NOW() + INTERVAL '1 hour')`,
+            [user.id, sha256(token)],
+        )
+
+        const link = `${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/reset-password?token=${token}`
+        try {
+            await sendMail(
+                email,
+                'Reset your HelpNear password',
+                `Use this link to choose a new password (valid for 1 hour):\n\n${link}\n\nIf you did not ask for this, ignore this email.`,
+            )
+        } catch (mailErr) {
+            // Do not tell the client: a different response would reveal that the account exists
+            console.error('Reset email failed:', mailErr)
+        }
+
+        res.json(generic)
+    } catch (err) {
+        next(err)
+    }
+}
+
+export async function resetPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+        const { token, password } = req.body
+        if (typeof token !== 'string' || token.length !== 64) {
+            throw new HttpError('This reset link is invalid or has expired', 400)
+        }
+        // 72 is bcrypt's limit: longer passwords are silently cut off
+        if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
+            throw new HttpError('Password must be 8 to 72 characters', 400)
+        }
+
+        // Claim the token in ONE statement. Two requests with the same link cannot both succeed.
+        const claimed = await query(
+            `Update password_reset_tokens Set used_at = NOW()
+             Where token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+             Returning user_id`,
+            [sha256(token)],
+        )
+        if (!claimed.rows[0]) throw new HttpError('This reset link is invalid or has expired', 400)
+
+        const hash = await bcrypt.hash(password, 10)
+        await query(`Update users Set password_hash = $1 Where id = $2`, [hash, claimed.rows[0].user_id])
+
+        // If you store refresh tokens in a table, delete this user's rows here so old sessions end:
+        // await query(`Delete From refresh_tokens Where user_id = $1`, [claimed.rows[0].user_id])
+
+        res.json({ message: 'Password updated. You can log in now.' })
     } catch (err) {
         next(err)
     }

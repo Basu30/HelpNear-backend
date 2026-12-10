@@ -8,6 +8,7 @@ import { createServer } from 'http'
 import { Server } from 'socket.io'
 import { testConnection } from './db/index'
 import { initializeChatSocket } from './sockets/chat.socket'
+import  HttpError from '@utils/http-error'
 
 // IMPORTING ROUTERS
 import adminRouter from '@routes/admin.routes'
@@ -21,6 +22,7 @@ import quoteRouter from '@routes/quote.routes'
 import bookingRouter from '@routes/booking.routes'
 import messageRouter from '@routes/message.routes'
 import reviewRouter from '@routes/review.routes'
+import reportRouter from '@routes/reports.routes'
 
 const app = express()
 const httpServer = createServer(app)
@@ -61,6 +63,7 @@ app.use('/api/v1', quoteRouter)
 app.use('/api/v1', bookingRouter)
 app.use('/api/v1', messageRouter)
 app.use('/api/v1', reviewRouter)
+app.use('/api/v1', reportRouter)
 
 
 // --- 404 --------------------------------------------------
@@ -73,14 +76,24 @@ app.use((_req: Request, res: Response ) => {
  * What: catches all errors thrown with next(err) across the app
  * Why: 4 parameters required - Express identifies error handlers this way 
  */
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction ) => {
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    // Errors we threw on purpose: use the status the code chose (400, 401, 403, 404, 409...)
+    if (err instanceof HttpError) {
+        return res.status(err.code).json({ error: err.message })
+    }
+
+    // Malformed JSON bodies come from express.json() with their own 4xx status
+    const status = (err as { status?: number }).status
+    if (status && status >= 400 && status < 500) {
+        return res.status(status).json({ error: 'Bad request' })
+    }
+
+    // Everything else is a real bug: log it, and hide details in production
     console.error(err.stack)
-    res.status(500).json({ 
-        error: process.env.NODE_ENV === 'production'
-        ? 'Internal server error'                         // hide details in production
-        : err.message                                     // show details in development
+    res.status(500).json({
+        error: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message,
     })
-});
+})
 
 // --- START --------------------------------------------
 const PORT = Number(process.env.PORT) || 5000
