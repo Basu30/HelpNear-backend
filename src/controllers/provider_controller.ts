@@ -302,7 +302,11 @@ export const getProviderJobs = async (req: Request, res: Response, next: NextFun
                     WHERE q.job_request_id = jr.id
                     AND q.provider_id = $2
                     AND q.status <> 'withdrawn'
-                ) AS has_quoted
+                ) AS has_quoted,
+                (Select COALESCE(jsonb_agg(ji.image_url Order By ji.created_at), '[]'::jsonb)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images
             FROM job_requests jr
             JOIN provider_categories pc ON pc.category_id = jr.category_id
             JOIN service_categories sc ON sc.id = jr.category_id

@@ -23,7 +23,11 @@ export const getCustomerJobsWithQuotes = async (req: Request, res: Response, nex
                 Count(q.id)::int                                     AS quote_count,
                 Count(q.id) Filter (Where q.status = 'pending')::int AS pending_count,
                 Min(q.price) Filter (Where q.status = 'pending')     AS lowest_price,
-                Max(q.created_at)                                    AS latest_quote_at
+                Max(q.created_at)                                    AS latest_quote_at,
+                (Select COALESCE(json_agg(ji.image_url Order By ji.created_at), '[]'::json)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images
             From job_requests jr
             Join quotes q ON q.job_request_id = jr.id AND q.status <> 'withdrawn'
             Where jr.customer_id = $1
@@ -198,7 +202,11 @@ export const getProviderQuotes = async (req: Request, res: Response, next: NextF
                 jr.title, jr.description, jr.budget_min, jr.budget_max,
                 jr.city, jr.district,
                 jr.status AS job_status,
-                u.full_name AS customer_name
+                u.full_name AS customer_name,
+                (Select COALESCE(json_agg(ji.image_url Order By ji.created_at), '[]'::json)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images
             From quotes q
             Join job_requests jr ON jr.id = q.job_request_id
             Join users u ON u.id = jr.customer_id
@@ -360,7 +368,7 @@ export const acceptQuote = async (req: Request, res: Response, next: NextFunctio
             // Parameter order must match the placeholders: $1 = job, $2 = quote
             await client.query(
                 `Update quotes Set status = 'rejected', updated_at = NOW()
-                Where job_request_id = $1 AND id != $2`,
+                Where job_request_id = $1 AND id != $2 AND status = 'pending`,
                 [quote.job_request_id, quoteId]
             )
 

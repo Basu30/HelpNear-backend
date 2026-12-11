@@ -21,10 +21,8 @@ export async function createReport(req: Request, res: Response, next: NextFuncti
 
         const { rows } = await query(
             `Select 
-                b.customer_id AS customer_user_id, 
-                pp.user_id AS customer_user_id
+                b.customer_id AS customer_user_id, b.provider_id AS provider_user_id
             From bookings b 
-            Join provider_profiles pp ON pp.id = b.provider_id
             Where b.id = $1`,
             [booking_id]
         )

@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import express, { Request, Response, NextFunction } from 'express'
+import { UPLOAD_DIR } from '@utils/storage'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import helmet from 'helmet'
@@ -40,12 +41,13 @@ export const io = new Server(httpServer, {
 initializeChatSocket(io);
 
 // --- MIDDLEWARE --------------------------------------
-app.use(helmet())
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin'}}))
 app.use(cors({ origin: process.env.CORS_ORIGIN ?? 'http://localhost:3000', credentials: true}))
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 app.use(morgan('dev'))
 app.use(cookieParser());
+app.use('/uploads', express.static(UPLOAD_DIR))
 
 // --- HEALTH CHECK ------------------------------
 app.get('/health', (_req: Request, res: Response ) => {
@@ -63,7 +65,7 @@ app.use('/api/v1', quoteRouter)
 app.use('/api/v1', bookingRouter)
 app.use('/api/v1', messageRouter)
 app.use('/api/v1', reviewRouter)
-app.use('/api/v1', reportRouter)
+app.use('/api/v1/reports', reportRouter)
 
 
 // --- 404 --------------------------------------------------

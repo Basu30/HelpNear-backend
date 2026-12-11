@@ -76,11 +76,15 @@ export const getAllJobs = async (req: Request, res: Response, next: NextFunction
                 jr.id, jr.title, jr.description, jr.budget_min, jr.budget_max, 
                 jr.city, jr.district, jr.preferred_date, jr.preferred_time, 
                 jr.created_at, jr.updated_at, jr.category_id, jr.status,
+                (Select COALESCE(jsonb_agg(ji.image_url Order By ji.created_at), '[]'::jsonb)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images,
                 sc.name AS category_name
             From job_requests jr
             Join service_categories sc ON sc.id = jr.category_id
-            Where status = 'open'
-            Order by created_at DESC
+            Where jr.status = 'open'
+            Order by jr.created_at DESC
             Limit $1 offset $2`,
             [limit, offset]
         )
@@ -112,7 +116,11 @@ export const getJobForCustomer = async (req: Request, res: Response, next: NextF
                 COUNT(q.id) FILTER (WHERE q.status <> 'withdrawn')::int AS quote_count,
                 COUNT(q.id) FILTER (WHERE q.status = 'pending')::int    AS pending_count,
                 MIN(q.price) FILTER (WHERE q.status = 'pending')::float8 AS lowest_price,
-                b.id AS booking_id
+                b.id AS booking_id,
+                (Select COALESCE(json_agg(ji.image_url Order By ji.created_at), '[]'::json)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images
             FROM job_requests jr
             JOIN service_categories sc ON sc.id = jr.category_id
             LEFT JOIN quotes q   ON q.job_request_id = jr.id
@@ -139,16 +147,7 @@ export const getJobById = async (req: Request, res: Response, next: NextFunction
     const { jobId } = req.params;
 
     try {
-        // const result = await query(
-        //     `Select 
-        //         id, customer_id, title, description, budget_min, budget_max, 
-        //         city, district, preferred_date, preferred_time, status,
-        //         selected_quote_id, created_at, updated_at
-        //     From job_requests 
-        //     Where id = $1`,
-        //     [jobId]
-        // )
-
+  
         const result = await query(
             `SELECT
                 jr.id, jr.customer_id, jr.category_id, jr.title, jr.description,
@@ -162,7 +161,11 @@ export const getJobById = async (req: Request, res: Response, next: NextFunction
                 cp.total_reviews,
                 cp.total_completed_bookings,
                 cp.total_cancelled_bookings,
-                cp.is_phone_verified
+                cp.is_phone_verified,
+                (Select COALESCE(json_agg(ji.image_url Order By ji.created_at), '[]'::json)
+                    From job_images ji
+                    Where ji.job_request_id = jr.id
+                    And ji.phase = 'before' And ji.visibility = 'public') AS images
             FROM job_requests jr
             JOIN service_categories sc    ON sc.id = jr.category_id
             JOIN users u                  ON u.id = jr.customer_id
