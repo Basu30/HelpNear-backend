@@ -7,7 +7,7 @@ import { poolHelpNear } from "@db/pool";
 const UUID = /^[0-9a-f-]{36}$/i
 
 // OVERVIEW
-export const getOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const getOverview = async (req:Request, res: Response, next: NextFunction): Promise<void> => {
 
     try {
         // The queries do not depend on each other, so run them in parallel
